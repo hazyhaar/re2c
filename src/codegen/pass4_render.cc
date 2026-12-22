@@ -137,6 +137,106 @@ static void render_block(RenderContext& rctx, const CodeBlock* code) {
     }
 }
 
+static void render_expr(RenderContext& rctx, std::ostringstream& os, const CodeExpr* expr);
+
+class RenderVecExpr : public RenderCallback {
+    RenderContext& rctx;
+    std::ostringstream& os;
+    const CodeExpr* expr;
+
+  public:
+    RenderVecExpr(RenderContext& rctx, std::ostringstream& os, const CodeExpr* expr)
+        : rctx(rctx), os(os), expr(expr) {}
+
+    void render_var(StxVarId var) override {
+        const opt_t* opts = rctx.opts;
+        switch (var) {
+        case StxVarId::EXPR:
+            render_expr(rctx, os, expr->unary);
+            break;
+        case StxVarId::LHS:
+            render_expr(rctx, os, expr->binary.lhs);
+            break;
+        case StxVarId::RHS:
+            render_expr(rctx, os, expr->binary.rhs);
+            break;
+        case StxVarId::VAL:
+            os << expr->val;
+            break;
+        case StxVarId::PEEK16:
+            os << opts->api_peek16;
+            break;
+        case StxVarId::PEEK32:
+            os << opts->api_peek32;
+            break;
+        case StxVarId::CURSOR:
+            os << opts->api_cursor;
+            break;
+        case StxVarId::INPUT:
+            os << opts->api_input;
+            break;
+        case StxVarId::RECORD:
+            os << opts->var_record;
+            break;
+        default:
+            render_global_var(rctx, var);
+            break;
+        }
+    }
+
+    FORBID_COPY(RenderVecExpr);
+};
+
+static void render_expr(RenderContext& rctx, std::ostringstream& os, const CodeExpr* expr) {
+    DCHECK(expr != nullptr);
+    const opt_t* opts = rctx.opts;
+    const bool is16 = (expr->vec_size == 16);
+    RenderVecExpr cb(rctx, os, expr);
+
+    switch (expr->kind) {
+    case CodeExpr::Kind::VAR:
+        os << expr->name;
+        break;
+    case CodeExpr::Kind::NOT:
+        opts->render_code_not(os, cb);
+        break;
+    case CodeExpr::Kind::CMP_NE_ZERO:
+        render_expr(rctx, os, expr->unary);
+        os << " ";
+        opts->render_code_cmp_ne(os);
+        os << " 0";
+        break;
+    case CodeExpr::Kind::YYPEEK_VEC:
+        if (is16) opts->render_code_yypeek16(os, cb); else opts->render_code_yypeek32(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_BROADCAST:
+        if (is16) opts->render_code_vec16_broadcast(os, cb);
+        else opts->render_code_vec32_broadcast(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_SUB:
+        if (is16) opts->render_code_vec16_sub(os, cb); else opts->render_code_vec32_sub(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_CMPEQ:
+        if (is16) opts->render_code_vec16_cmpeq(os, cb);
+        else opts->render_code_vec32_cmpeq(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_CMPGT:
+        if (is16) opts->render_code_vec16_cmpgt(os, cb);
+        else opts->render_code_vec32_cmpgt(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_OR:
+        if (is16) opts->render_code_vec16_or(os, cb); else opts->render_code_vec32_or(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_MOVEMASK:
+        if (is16) opts->render_code_vec16_movemask(os, cb);
+        else opts->render_code_vec32_movemask(os, cb);
+        break;
+    case CodeExpr::Kind::VEC_CTZ:
+        if (is16) opts->render_code_vec16_ctz(os, cb); else opts->render_code_vec32_ctz(os, cb);
+        break;
+    }
+}
+
 class RenderVar : public RenderCallback {
     RenderContext& rctx;
     const CodeVar* code;
@@ -150,8 +250,7 @@ class RenderVar : public RenderCallback {
             rctx.os << code->name;
             break;
         case StxVarId::INIT:
-            DCHECK(code->init != nullptr);
-            rctx.os << code->init;
+            render_expr(rctx, rctx.os, code->init);
             break;
         case StxVarId::TYPE:
             switch (code->type) {
@@ -164,6 +263,18 @@ class RenderVar : public RenderCallback {
             case VarType::YYCTYPE:
                 rctx.os << rctx.opts->api_char_type;
                 break;
+            case VarType::VEC16:
+                rctx.opts->render_code_type_vec16(rctx.os);
+                break;
+            case VarType::VEC32:
+                rctx.opts->render_code_type_vec32(rctx.os);
+                break;
+            case VarType::VEC16_MASK:
+                rctx.opts->render_code_type_vec16_mask(rctx.os);
+                break;
+            case VarType::VEC32_MASK:
+                rctx.opts->render_code_type_vec32_mask(rctx.os);
+                break;
             }
             break;
         default:
@@ -173,11 +284,15 @@ class RenderVar : public RenderCallback {
     }
 
     bool eval_cond(StxLOpt opt) override {
-        if (opt == StxLOpt::INIT) {
+        switch (opt) {
+        case StxLOpt::INIT:
             return !code->is_default;
+        case StxLOpt::CONST:
+            return code->is_const;
+        default:
+            UNREACHABLE();
+            return false;
         }
-        UNREACHABLE();
-        return false;
     }
 
     FORBID_COPY(RenderVar);
@@ -210,7 +325,7 @@ class RenderIfThenElse : public RenderCallback {
 
     void render_var(StxVarId var) override {
         switch (var) {
-            case StxVarId::COND: rctx.os << curr_branch->cond; break;
+            case StxVarId::COND: render_expr(rctx, rctx.os, curr_branch->cond); break;
             case StxVarId::STMT: render_maybe_oneline(rctx, curr_stmt, oneline); break;
             default: render_global_var(rctx, var); break;
         }
@@ -266,7 +381,8 @@ class RenderIfThenElse : public RenderCallback {
 
     bool eval_cond(StxLOpt opt) override {
         switch (opt) {
-            case StxLOpt::COND: return curr_branch->cond != nullptr;
+            case StxLOpt::COND:
+                return curr_branch->cond != nullptr;
             case StxLOpt::MANY: return nbranches > 1;
             default: break;
         }
@@ -336,6 +452,12 @@ class RenderSwitchCaseRange : public RenderCallback {
                 case VarType::YYCTYPE:
                     DCHECK(sym >= 0);
                     print_char_or_hex(rctx.os, static_cast<uint32_t>(sym), rctx.opts);
+                    break;
+                case VarType::VEC16:
+                case VarType::VEC32:
+                case VarType::VEC16_MASK:
+                case VarType::VEC32_MASK:
+                    UNREACHABLE();
                     break;
                 }
                 break;
@@ -648,6 +770,16 @@ class RenderLoop : public RenderCallback {
         }
     }
 
+    bool eval_glob_cond(StxGOpt opt, bool& value) override {
+        // The inner loop of a vectorized transition is a plain loop: only the main loop can have a
+        // label (`re2c:label:yyloop`) or be a labeled switch (`--computed-continue`).
+        if (!code->labeled && (opt == StxGOpt::LOOP_LABEL || opt == StxGOpt::COMPUTED_CONTINUE)) {
+            value = false;
+            return true;
+        }
+        return false;
+    }
+
     FORBID_COPY(RenderLoop);
 };
 
@@ -952,7 +1084,7 @@ class RenderAssign : public RenderCallback {
     void render_var(StxVarId var) override {
         switch (var) {
             case StxVarId::LHS: rctx.os << code->lhs; break;
-            case StxVarId::RHS: rctx.os << code->rhs; break;
+            case StxVarId::RHS: render_expr(rctx, rctx.os, code->rhs); break;
             default: render_global_var(rctx, var); break;
         }
     }
@@ -1134,6 +1266,8 @@ class RenderTagOps : public RenderCallback {
     bool eval_cond(StxLOpt opt) override {
         if (opt == StxLOpt::NESTED) {
             return code->tag2 != nullptr; // for nested tags there is a negative tag
+        } else if (opt == StxLOpt::BACKWARD) {
+            return code->backward;
         }
         UNREACHABLE();
         return false;
@@ -1529,6 +1663,26 @@ static void render(RenderContext& rctx, const Code* code) {
     case CodeKind::CONTINUE: {
         RenderContinue callback(rctx, &code->cont);
         rctx.opts->render_code_continue(rctx.os, callback);
+        break;
+    }
+    case CodeKind::BREAK: {
+        RenderSimple callback(rctx);
+        rctx.opts->render_code_break(rctx.os, callback);
+        break;
+    }
+    case CodeKind::VEC_CLEANUP: {
+        std::ostringstream tmp;
+        if (code->vec_size == 16) {
+            rctx.opts->render_code_vec16_cleanup(tmp);
+        } else {
+            rctx.opts->render_code_vec32_cleanup(tmp);
+        }
+        const std::string s = tmp.str();
+        if (!s.empty()) {
+            rctx.os << indent(rctx.ind, rctx.opts->indent_str) << s;
+            rctx.line += count_lines_text(s.c_str());
+            render_stmt_end(rctx, true);
+        }
         break;
     }
     case CodeKind::TEXT_RAW:

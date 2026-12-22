@@ -217,6 +217,8 @@ Ret Input::lex_conf(Opt& opts) {
     "define:"? "YYMTAGN"                     { RET_CONF_CODE(api_mtag_neg); }
     "define:"? "YYMTAGP"                     { RET_CONF_CODE(api_mtag_pos); }
     "define:"? "YYPEEK"                      { RET_CONF_CODE(api_peek); }
+    "define:"? "YYPEEK16"                    { RET_CONF_CODE(api_peek16); }
+    "define:"? "YYPEEK32"                    { RET_CONF_CODE(api_peek32); }
     "define:"? "YYPTYPE"                     { RET_CONF_CODE(api_pos_type); }
     "define:"? "YYRESTORE"                   { RET_CONF_CODE(api_restore); }
     "define:"? "YYRESTORECTX"                { RET_CONF_CODE(api_restore_ctx); }
@@ -284,6 +286,8 @@ Ret Input::lex_conf(Opt& opts) {
     "flags:"? "unsafe"                        { RET_CONF_BOOL(unsafe); }
     "flags:"? "monadic"                       { RET_CONF_BOOL(monadic); }
     "flags:"? "arch"                          { goto arch; }
+    "flags:"? "vectorize:loops"               { RET_CONF_BOOL(vectorize_loops); }
+    "vectorize:size"                          { goto vectorize_size; }
 
     "encoding:ebcdic" | "flags:ecb"        | "flags:e" { RET_CONF_ENC(Enc::Type::EBCDIC); }
     "encoding:utf32"  | "flags:unicode"    | "flags:u" { RET_CONF_ENC(Enc::Type::UTF32); }
@@ -407,6 +411,14 @@ arch:
     }
     "none" { SETOPT(arch, Arch::NONE); goto end; }
     "x86"  { SETOPT(arch, Arch::X86);  goto end; }
+*/
+
+vectorize_size:
+    CHECK_RET(lex_conf_assign());
+/*!local:re2c
+    * { RET_FAIL(error_at_cur("bad configuration value (expected: 16, 32)")); }
+    "16" { SETOPT(vectorize_size, 16u); goto end; }
+    "32" { SETOPT(vectorize_size, 32u); goto end; }
 */
 
 end:
@@ -580,6 +592,10 @@ Ret Input::lex_conf_code_name(Arch arch, CONF_STYPE* yylval, int& token, Opt& op
     "array_elem"             { RET_CODE(array_elem); }
     "type_int"               { RET_CODE(type_int); }
     "type_uint"              { RET_CODE(type_uint); }
+    "type_vec16"             { RET_CODE(type_vec16); }
+    "type_vec32"             { RET_CODE(type_vec32); }
+    "type_vec16_mask"        { RET_CODE(type_vec16_mask); }
+    "type_vec32_mask"        { RET_CODE(type_vec32_mask); }
     "type_yybm"              { RET_CODE(type_yybm); }
     "type_yytarget"          { RET_CODE(type_yytarget); }
     "type_yyctable"          { RET_CODE(type_yyctable); }
@@ -590,6 +606,7 @@ Ret Input::lex_conf_code_name(Arch arch, CONF_STYPE* yylval, int& token, Opt& op
     "cmp_gt"                 { RET_CODE(cmp_gt); }
     "cmp_le"                 { RET_CODE(cmp_le); }
     "cmp_ge"                 { RET_CODE(cmp_ge); }
+    "not"                    { RET_CODE(not); }
     "if_then_else"           { RET_CODE(if_then_else); }
     "if_then_else_oneline"   { RET_CODE(if_then_else_oneline); }
     "switch"                 { RET_CODE(switch); }
@@ -599,6 +616,7 @@ Ret Input::lex_conf_code_name(Arch arch, CONF_STYPE* yylval, int& token, Opt& op
     "switch_case_default"    { RET_CODE(switch_case_default); }
     "loop"                   { RET_CODE(loop); }
     "continue"               { RET_CODE(continue); }
+    "break"                  { RET_CODE(break); }
     "goto"                   { RET_CODE(goto); }
     "cgoto"                  { RET_CODE(cgoto); }
     "cgoto_data"             { RET_CODE(cgoto_data); }
@@ -647,6 +665,24 @@ Ret Input::lex_conf_code_name(Arch arch, CONF_STYPE* yylval, int& token, Opt& op
     "yybm_filter"            { RET_CODE(yybm_filter); }
     "yybm_match"             { RET_CODE(yybm_match); }
     "yytarget_filter"        { RET_CODE(yytarget_filter); }
+    "yypeek16"               { RET_CODE(yypeek16); }
+    "yypeek32"               { RET_CODE(yypeek32); }
+    "vec16_broadcast"        { RET_CODE(vec16_broadcast); }
+    "vec32_broadcast"        { RET_CODE(vec32_broadcast); }
+    "vec16_sub"              { RET_CODE(vec16_sub); }
+    "vec32_sub"              { RET_CODE(vec32_sub); }
+    "vec16_cmpeq"            { RET_CODE(vec16_cmpeq); }
+    "vec32_cmpeq"            { RET_CODE(vec32_cmpeq); }
+    "vec16_cmpgt"            { RET_CODE(vec16_cmpgt); }
+    "vec32_cmpgt"            { RET_CODE(vec32_cmpgt); }
+    "vec16_or"               { RET_CODE(vec16_or); }
+    "vec32_or"               { RET_CODE(vec32_or); }
+    "vec16_movemask"         { RET_CODE(vec16_movemask); }
+    "vec32_movemask"         { RET_CODE(vec32_movemask); }
+    "vec16_ctz"              { RET_CODE(vec16_ctz); }
+    "vec32_ctz"              { RET_CODE(vec32_ctz); }
+    "vec16_cleanup"          { RET_CODE(vec16_cleanup); }
+    "vec32_cleanup"          { RET_CODE(vec32_cleanup); }
 
     [a-z0-9_]+ {
         RET_FAIL(error_at_tok("unknown code template: '%.*s'", int(cur - tok), tok));
@@ -764,6 +800,8 @@ start:
     "YYMTAGN"      { RET_VAR(StxVarId::MTAGN); }
     "YYMTAGP"      { RET_VAR(StxVarId::MTAGP); }
     "YYPEEK"       { RET_VAR(StxVarId::PEEK); }
+    "YYPEEK16"     { RET_VAR(StxVarId::PEEK16); }
+    "YYPEEK32"     { RET_VAR(StxVarId::PEEK32); }
     "YYPTYPE"      { RET_VAR(StxVarId::PTYPE); }
     "yyrecord"     { RET_VAR(StxVarId::RECORD); }
     "YYRESTORE"    { RET_VAR(StxVarId::RESTORE); }
@@ -841,6 +879,7 @@ start:
     ".type"                { RET_LOPT(StxLOpt::TYPE); }
     ".many"                { RET_LOPT(StxLOpt::MANY); }
     ".nested"              { RET_LOPT(StxLOpt::NESTED); }
+    ".backward"            { RET_LOPT(StxLOpt::BACKWARD); }
 
     "." [a-z0-9_.]+ {
         RET_FAIL(error_at_tok("unknown conditional: '%.*s'", int(cur - tok), tok));

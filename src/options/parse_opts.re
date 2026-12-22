@@ -167,6 +167,7 @@ opt_long: /*!local:re2c
     "case-inverted"           end { opts.set_case_inverted(true);           goto opt; }
     "tags"                    end { opts.set_tags(true);                    goto opt; }
     "no-unsafe"               end { opts.set_unsafe(false);                 goto opt; }
+    "vectorize-loops"         end { opts.set_vectorize_loops(true);         goto opt; }
     "invert-captures"         end { opts.set_captures_invert(true);         goto opt; }
 
     "ebcdic" | "ecb"        end { opts.set_encoding(Enc::Type::EBCDIC, true); goto opt; }
@@ -200,6 +201,7 @@ opt_long: /*!local:re2c
 
     "lang"                  end { NEXT_ARG("--lang",             opt_lang); }
     "arch"                  end { NEXT_ARG("--arch",             opt_arch); }
+    "vectorize-size"        end { NEXT_ARG("--vectorize-size",   opt_vectorize_size); }
     "output"                end { NEXT_ARG("-o, --output",       opt_output); }
     "type-"? "header"       end { NEXT_ARG("-t, --header, --type-header", opt_header); }
     "depfile"               end { NEXT_ARG("--depfile",          opt_depfile); }
@@ -263,6 +265,12 @@ opt_arch: /*!local:re2c
     * { ERRARG("--arch", "none | x86", *argv); }
     "none" end { opts.set_arch(Arch::NONE); goto opt; }
     "x86"  end { opts.set_arch(Arch::X86);  goto opt; }
+*/
+
+opt_vectorize_size: /*!local:re2c
+    *    { ERRARG("--vectorize-size", "16 | 32", *argv); }
+    "16" end { opts.set_vectorize_size(16); goto opt; }
+    "32" end { opts.set_vectorize_size(32); goto opt; }
 */
 
 opt_output: /*!local:re2c

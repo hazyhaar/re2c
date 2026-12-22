@@ -242,6 +242,14 @@ Here is a full list of configurations supported by |re2c|:
     ``YYPEEK``. The default is non-zero (wrappers are generated).
     This configuration is specific to Rust.
 
+``re2c:vectorize:loops``, ``re2c:flags:vectorize:loops``
+    Same as the ``--vectorize-loops`` option, but can be configured on per-block
+    basis.
+
+``re2c:vectorize:size``
+    Same as the ``--vectorize-size`` option, but can be configured on per-block
+    basis.
+
 ``re2c:YYBACKUP``, ``re2c:define:YYBACKUP``
     Defines generic API primitive ``YYBACKUP``.
 
@@ -315,6 +323,12 @@ Here is a full list of configurations supported by |re2c|:
 
 ``re2c:YYPEEK``, ``re2c:define:YYPEEK``
     Defines generic API primitive ``YYPEEK``.
+
+``re2c:YYPEEK16``, ``re2c:define:YYPEEK16``
+    Defines generic API primitive ``YYPEEK16``.
+
+``re2c:YYPEEK32``, ``re2c:define:YYPEEK32``
+    Defines generic API primitive ``YYPEEK32``.
 
 ``re2c:YYPTYPE``, ``re2c:define:YYPTYPE``
     Defines API primitive ``YYPTYPE``.

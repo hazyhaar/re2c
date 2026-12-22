@@ -557,6 +557,14 @@ If set to zero, it suppresses the generation of \fBunsafe\fP wrappers around
 \fBYYPEEK\fP\&. The default is non\-zero (wrappers are generated).
 This configuration is specific to Rust.
 .TP
+.B \fBre2c:vectorize:loops\fP, \fBre2c:flags:vectorize:loops\fP
+Same as the \fB\-\-vectorize\-loops\fP option, but can be configured on per\-block
+basis.
+.TP
+.B \fBre2c:vectorize:size\fP
+Same as the \fB\-\-vectorize\-size\fP option, but can be configured on per\-block
+basis.
+.TP
 .B \fBre2c:YYBACKUP\fP, \fBre2c:define:YYBACKUP\fP
 Defines generic API primitive \fBYYBACKUP\fP\&.
 .TP
@@ -630,6 +638,12 @@ Defines generic API primitive \fBYYMTAGP\fP\&.
 .TP
 .B \fBre2c:YYPEEK\fP, \fBre2c:define:YYPEEK\fP
 Defines generic API primitive \fBYYPEEK\fP\&.
+.TP
+.B \fBre2c:YYPEEK16\fP, \fBre2c:define:YYPEEK16\fP
+Defines generic API primitive \fBYYPEEK16\fP\&.
+.TP
+.B \fBre2c:YYPEEK32\fP, \fBre2c:define:YYPEEK32\fP
+Defines generic API primitive \fBYYPEEK32\fP\&.
 .TP
 .B \fBre2c:YYPTYPE\fP, \fBre2c:define:YYPTYPE\fP
 Defines API primitive \fBYYPTYPE\fP\&.
@@ -1072,6 +1086,11 @@ A generic API primitive with no variables.
 It should be defined as an r\-value of type \fBYYCTYPE\fP that is equal to the
 character at the current input position.
 .TP
+.B \fBYYPEEK16\fP, \fBYYPEEK32\fP
+Generic API primitives with no variables, used with \fB\-\-vectorize\-loops\fP\&.
+They should be defined as r\-values that load a vector of 16 or 32 characters
+at the current input position.
+.TP
 .B \fBYYPTYPE\fP
 The type of input positions (\fBYYCURSOR\fP, \fBYYMARKER\fP, \fBYYCTXMARKER\fP,
 \fBYYLIMIT\fP and tag variables). Usually an explicit \fBYYPTYPE\fP definition
@@ -1493,6 +1512,20 @@ Generate a lexer that reads UTF32\-encoded input. re2rust assumes that the
 character range is 0 \-\- 0x10FFFF and character size is 4 bytes.
 This option implies \fB\-\-nested\-ifs\fP\&.
 .TP
+.B \fB\-\-vectorize\-loops\fP
+Enable a SIMD\-accelerated loop for DFA base states that have a reflexive
+transition. The generated loop reads \fBN\fP characters at a time, where
+\fBN\fP is the vector register size (see the \fB\-\-vectorize\-size\fP option). If
+there are not enough input characters, or if there is no match, control
+flow falls back to scalar code that handles the tail of the loop. Not all
+states with reflexive transitions are eligible for this optimization: they
+must have no \fBYYBACKUP\fP or tag operations, and the reflexive transition
+must be tag free and have up to 8 disjoint character ranges. This
+optimization only works with \(dqbounds checks\(dq end of input handling model.
+.TP
+.B \fB\-\-vectorize\-size <16 | 32>\fP
+Specify the SIMD vector width in bytes for \fB\-\-vectorize\-loops\fP\&.
+.TP
 .B \fB\-\-verbose\fP
 Output a short message in case of success.
 .TP
@@ -1887,7 +1920,7 @@ Any unused code templates should be set to \fB<undefined>\fP\&.
 Declaration or definition of a local variable. Supported variables:
 \fBtype\fP (the type of the variable), \fBname\fP (its name) and \fBinit\fP
 (initial value, if any). Conditionals: \fB\&.init\fP (true if there is an
-initializer).
+initializer) and \fB\&.const\fP (true if the variable is immutable).
 .TP
 .B \fBcode:var_global\fP
 Same as \fBcode:var_local\fP, except that it\(aqs used in top\-level.
@@ -1939,6 +1972,13 @@ Signed integer type.
 .B \fBcode:type_uint\fP
 Unsigned integer type.
 .TP
+.B \fBcode:type_vec16\fP, \fBcode:type_vec32\fP
+16\-byte and 32\-byte SIMD byte\-vector types used with \fB\-\-vectorize\-loops\fP\&.
+.TP
+.B \fBcode:type_vec16_mask\fP, \fBcode:type_vec32_mask\fP
+Scalar bitmask types returned by \fBcode:vec16_movemask\fP and
+\fBcode:vec32_movemask\fP\&.
+.TP
 .B \fBcode:type_yybm\fP
 Type of elements in the \fByybm\fP table.
 .TP
@@ -1965,6 +2005,9 @@ Operator \(dqless or equal\(dq
 .TP
 .B \fBcode:cmp_ge\fP
 Operator \(dqgreater or equal\(dq
+.TP
+.B \fBcode:not\fP
+Boolean negation expression. Supported variable: \fBexpr\fP\&.
 .TP
 .B \fBcode:if_then_else\fP
 If\-then\-else statement with one or more branches. Supported variables:
@@ -2018,6 +2061,9 @@ in the loop body or the current state).
 Continue statement. Supported variables: \fBlabel\fP (label from which to
 continue execution), \fBval\fP (value passed to a labeled switch) and \fBvar\fP
 (state variable).
+.TP
+.B \fBcode:break\fP
+Break out of the nearest enclosing loop.
 .TP
 .B \fBcode:goto\fP
 Goto statement. Supported variables: \fBlabel\fP (label of the jump
@@ -2159,7 +2205,8 @@ variable used to restore position).
 \fBYYSHIFT\fP statement, possibly specialized for different APIs.
 Supported variables: \fBYYSHIFT\fP, \fBYYCURSOR\fP, \fBYYPTYPE\fP, \fByyrecord\fP
 (map to the corresponding \fBre2c:\fP configurations), \fBoffset\fP (the
-number of code units to shift the current position).
+number of code units to shift the current position). Conditional:
+\fB\&.backward\fP (true when shifting backward, false when advancing forward).
 .TP
 .B \fBcode:yyshiftstag\fP
 \fBYYSHIFTSTAG\fP statement, possibly specialized for different APIs.
@@ -2276,6 +2323,45 @@ value that needs to be checked)
 Condition that is used to filter out \fByych\fP values that are not
 covered by the \fByytarget\fP table (used with \fB\-\-computed\-gotos\fP option).
 Supported variable: \fByych\fP (maps to \fBre2c:yych\fP configuration).
+.TP
+.B \fBcode:yypeek16\fP, \fBcode:yypeek32\fP
+16\-byte and 32\-byte SIMD vector load expressions at the current input
+position. Supported variables: \fBYYPEEK16\fP (or \fBYYPEEK32\fP), \fBYYINPUT\fP,
+\fBYYCURSOR\fP, \fByyrecord\fP\&.
+.TP
+.B \fBcode:vec16_broadcast\fP, \fBcode:vec32_broadcast\fP
+Broadcast a signed 8\-bit constant \fBval\fP across all lanes of a 16\-byte
+or 32\-byte vector. Supported variable: \fBval\fP\&.
+.TP
+.B \fBcode:vec16_sub\fP, \fBcode:vec32_sub\fP
+Lane\-wise 8\-bit wrapping subtraction on 16\-byte or 32\-byte vectors.
+Supported variables: \fBlhs\fP and \fBrhs\fP\&.
+.TP
+.B \fBcode:vec16_cmpeq\fP, \fBcode:vec32_cmpeq\fP
+Lane\-wise 8\-bit equality comparison on 16\-byte or 32\-byte vectors.
+Supported variables: \fBlhs\fP and \fBrhs\fP\&.
+.TP
+.B \fBcode:vec16_cmpgt\fP, \fBcode:vec32_cmpgt\fP
+Lane\-wise signed 8\-bit greater\-than comparison on 16\-byte or 32\-byte
+vectors. Supported variables: \fBlhs\fP and \fBrhs\fP\&.
+.TP
+.B \fBcode:vec16_or\fP, \fBcode:vec32_or\fP
+Bitwise OR on 16\-byte or 32\-byte vectors. Supported variables: \fBlhs\fP and
+\fBrhs\fP\&.
+.TP
+.B \fBcode:vec16_movemask\fP, \fBcode:vec32_movemask\fP
+Extract an unsigned integer bitmask from the high bit of each lane of a
+16\-byte or 32\-byte vector mask. Supported variable: \fBexpr\fP\&.
+.TP
+.B \fBcode:vec16_ctz\fP, \fBcode:vec32_ctz\fP
+Count trailing zero bits of a non\-zero bitmask produced by
+\fBcode:vec16_movemask\fP or \fBcode:vec32_movemask\fP\&. Supported variable:
+\fBexpr\fP\&.
+.TP
+.B \fBcode:vec16_cleanup\fP, \fBcode:vec32_cleanup\fP
+Clear vector register state (such as emitting \fBvzeroupper\fP after 32\-byte
+AVX2 loops) when leaving a non\-empty vector loop, if the target language
+compiler does not insert cleanup automatically (empty string otherwise).
 .UNINDENT
 .sp
 Here\(aqs a list of all global variables that are allowed in syntax files:
@@ -4374,6 +4460,37 @@ pub struct State<\(aqa> {
 .fi
 .UNINDENT
 .UNINDENT
+.SS SIMD acceleration
+.sp
+Vectorization of reflexive loops is enabled with \fB\-\-vectorize\-loops\fP option
+or \fBre2c:vectorize:loops = 1;\fP configuration on per\-block level. For
+languages that do not have high level vectorization libraries, vectorization
+depends on the target architecture, which must be specified with \fB\-\-arch
+<arch>\fP option or \fBre2c:arch = <arch>;\fP configuration.
+.sp
+The vector width in bytes is controlled by \fB\-\-vectorize\-size <16 | 32>\fP
+option or \fBre2c:vectorize:size\fP configuration (\fB32\fP is the default).
+.sp
+Vectorization has some limitations: it is only enabled for encodings with
+1\-byte code units; end of input handling must use bounds checks
+(\fBre2c:yyfill:enable = 1;\fP with \fBYYMAXFILL\fP padding and no end\-of\-input rule
+\fB$\fP); skeleton programs are not supported.
+.sp
+DFA states that are candidates for \fB\-\-vectorize\-loops\fP are the base states of
+strongly connected components of the DFA (in other words, the states that have
+\fBYYFILL\fP). They must have a reflexive transition on a character class with at
+most 8 disjoint ranges. There must be no in\-state \fBYYBACKUP\fP or tag
+operations. The reflexive transition must also be tag free.
+.sp
+Vectorization adds some extra code, and it does not always make the generated
+lexer faster on a particular input. In some cases it may bring a great speedup;
+in other cases it may even cause a slight slowdown. Generally
+\fB\-\-vectorize\-loops\fP is most helpful for long lexemes like strings and
+comments. The recommendation is to always experiment with a particular grammar /
+typical inputs and enable vectorization selectively for blocks that benefit from
+it.
+.sp
+Vectorization is not supported for this language yet.
 .SS Skeleton programs
 .sp
 With the \fB\-S, \-\-skeleton\fP option, re2rust ignores all non\-re2rust code and

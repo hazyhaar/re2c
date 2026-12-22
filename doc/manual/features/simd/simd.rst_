@@ -1,0 +1,27 @@
+Vectorization of reflexive loops is enabled with ``--vectorize-loops`` option
+or ``re2c:vectorize:loops = 1;`` configuration on per-block level. For
+languages that do not have high level vectorization libraries, vectorization
+depends on the target architecture, which must be specified with ``--arch
+<arch>`` option or ``re2c:arch = <arch>;`` configuration.
+
+The vector width in bytes is controlled by ``--vectorize-size <16 | 32>``
+option or ``re2c:vectorize:size`` configuration (``32`` is the default).
+
+Vectorization has some limitations: it is only enabled for encodings with
+1-byte code units; end of input handling must use bounds checks
+(``re2c:yyfill:enable = 1;`` with ``YYMAXFILL`` padding and no end-of-input rule
+``$``); skeleton programs are not supported.
+
+DFA states that are candidates for ``--vectorize-loops`` are the base states of
+strongly connected components of the DFA (in other words, the states that have
+``YYFILL``). They must have a reflexive transition on a character class with at
+most 8 disjoint ranges. There must be no in-state ``YYBACKUP`` or tag
+operations. The reflexive transition must also be tag free.
+
+Vectorization adds some extra code, and it does not always make the generated
+lexer faster on a particular input. In some cases it may bring a great speedup;
+in other cases it may even cause a slight slowdown. Generally
+``--vectorize-loops`` is most helpful for long lexemes like strings and
+comments. The recommendation is to always experiment with a particular grammar /
+typical inputs and enable vectorization selectively for blocks that benefit from
+it.

@@ -1,0 +1,9 @@
+For C, vectorization supports target architecture ``x86`` (``--arch x86``) and
+requires C99 or later (or C++). Width ``16`` uses SSE2 intrinsics
+(``__m128i``) and width ``32`` uses AVX2 intrinsics (``__m256i``), both from
+``<immintrin.h>`` together with ``__builtin_ctz`` (GCC / Clang). Compile with
+``-msse2`` or ``-mavx2`` (or per-function target attributes), and guard runtime
+entry if AVX2 availability varies across CPUs. Modern compilers insert
+``vzeroupper`` automatically at ``-O2`` and above; pass ``-mvzeroupper`` if
+compiling 32-byte AVX2 lexers with GCC below ``-O2`` alongside legacy non-VEX
+SSE code.

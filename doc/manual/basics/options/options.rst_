@@ -240,6 +240,20 @@
     character range is 0 -- 0x10FFFF and character size is 4 bytes.
     This option implies ``--nested-ifs``.
 
+``--vectorize-loops``
+    Enable a SIMD-accelerated loop for DFA base states that have a reflexive
+    transition. The generated loop reads ``N`` characters at a time, where
+    ``N`` is the vector register size (see the ``--vectorize-size`` option). If
+    there are not enough input characters, or if there is no match, control
+    flow falls back to scalar code that handles the tail of the loop. Not all
+    states with reflexive transitions are eligible for this optimization: they
+    must have no ``YYBACKUP`` or tag operations, and the reflexive transition
+    must be tag free and have up to 8 disjoint character ranges. This
+    optimization only works with "bounds checks" end of input handling model.
+
+``--vectorize-size <16 | 32>``
+    Specify the SIMD vector width in bytes for ``--vectorize-loops``.
+
 ``--verbose``
     Output a short message in case of success.
 

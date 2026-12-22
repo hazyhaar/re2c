@@ -23,6 +23,8 @@ namespace re2c {
 
 static CodeList* gen_goswif(
         Output& output, const Adfa& dfa, const CodeGoSwIf* go, const State* from);
+static void gen_vector_loop(
+        Output& output, const State* s, CodeList* scalar_trans, CodeList* stmts);
 
 namespace {
 
@@ -741,7 +743,10 @@ static void gen_goto(
         // Elision happens even in rec/func mode due to split states (tunneling optimization).
     }
 
-    if (jump.eof) {
+    if (from && from->simd_head != nullptr && jump.to == from->simd_head) {
+        DCHECK(jump.tags == TCID0 && !jump.eof);
+        gen_vector_loop(output, from, transition, stmts);
+    } else if (jump.eof) {
         gen_fill(output, stmts, transition, dfa, from, &jump);
     } else {
         append(stmts, transition);
@@ -825,7 +830,8 @@ static CodeList* gen_goifl(
         } else {
             Code* ifte = code_if_then_else(alc);
             for (; b != e; ++b) {
-                append(ifte->ifte, code_branch(alc, b->cond, transition(b)));
+                append(ifte->ifte, b->cond == nullptr ? code_branch_else(alc, transition(b))
+                        : code_branch(alc, b->cond, transition(b)));
             }
             append(stmts, ifte);
         }
@@ -1135,12 +1141,178 @@ static void emit_rule(Output& output, CodeList* stmts, const Adfa& dfa, size_t r
     }
 }
 
-static void emit_state(
-        Output& output, const Adfa& dfa, const State* s, CodeList* stmts, CodeList* continuation) {
+// Emit a vectorized loop on the reflexive transition (if any).
+//
+// Algorithm:
+//   If fewer than `vec_size + reserve` characters remain, fall through to the scalar dispatcher.
+//   Otherwise broadcast range borders into vectors and loop `vec_size` characters at a time:
+//     v = yypeek_vec()                         // unaligned N-byte load
+//     if any exit range applies:               // empty iff reflexive transition covers [0..255]
+//       mask = movemask(OR_i in_exit_range_i(v))
+//       // Each exit range [lo, hi] is tested with signed comparisons (+128 bias):
+//       // singleton: cmpeq(v, lo), [lo..127]: cmpgt(v, lo-1), [128..hi]: cmpgt(hi-255, v),
+//       // general:   cmpgt(hi - lo - 127, sub(v, lo + 128)).
+//       if mask != 0:
+//         yyn = ctz(mask)
+//         yyshift(+yyn); break                 // advance to first non-reflexive character
+//     yyshift(+vec_size)
+//     if yylessthan(vec_size + reserve): break // handle tail in scalar dispatcher
+//   vec_cleanup()
+//   dispatch to scalar tail (reload `yych` and jump in goto/label, continue/tailcall otherwise)
+static void gen_vector_loop(
+        Output& output, const State* s, CodeList* scalar_trans, CodeList* stmts) {
     const opt_t* opts = output.block().opts;
     OutAllocator& alc = output.allocator;
-    Scratchbuf& buf = output.scratchbuf;
+    Scratchbuf& o = output.scratchbuf;
 
+    const uint32_t vec_size = opts->vectorize_size;
+    DCHECK(vec_size == 16 || vec_size == 32);
+    const bool is16 = (vec_size == 16);
+    const VarType vec_type = is16 ? VarType::VEC16 : VarType::VEC32;
+    const VarType mask_type = is16 ? VarType::VEC16_MASK : VarType::VEC32_MASK;
+    const char* vec_step = is16 ? "16" : "32";
+
+    struct VecRange {
+        uint32_t lo;
+        uint32_t hi;
+    };
+    std::vector<VecRange> ranges, xranges;
+
+    // Partition outgoing transitions into merged reflexive vs. exit byte intervals.
+    const Span* span = s->go.span;
+    uint32_t lb = 0;
+    for (uint32_t i = 0; i < s->go.span_count; ++i) {
+        const uint32_t ub = span[i].ub;
+        std::vector<VecRange>& dst = (span[i].to == s->simd_head) ? ranges : xranges;
+        if (!dst.empty() && dst.back().hi + 1 == lb) {
+            dst.back().hi = ub - 1;
+        } else {
+            dst.push_back({lb, ub - 1});
+        }
+        lb = ub;
+    }
+    DCHECK(!ranges.empty());
+
+    // Keep at least `reserve` bytes after skipping `vec_size` so the scalar tail can peek safely.
+    const uint32_t reserve = static_cast<uint32_t>(std::max<size_t>(1, s->simd_head->fill));
+    GenLessThan callback(o.stream(), opts, vec_size + reserve);
+    const CodeExpr* less_than = expr_var(alc, opts->gen_code_yylessthan(o, callback));
+    const CodeExpr* not_less_than = expr_vec_unop(alc, CodeExpr::Kind::NOT, vec_size, less_than);
+    const CodeExpr* simd0 = expr_var(alc, "yysimd0");
+
+    CodeList* vec_stmts = code_list(alc);
+    CodeList* loop_body = code_list(alc);
+
+    if (!xranges.empty()) {
+        CodeList* cmp_stmts = code_list(alc);
+        for (size_t i = 0; i < xranges.size(); ++i) {
+            const uint32_t lo = xranges[i].lo;
+            const uint32_t hi = xranges[i].hi;
+            DCHECK(hi - lo <= 254);
+
+            const CodeExpr* cmp_expr = nullptr;
+            if (lo == hi) {
+                const char* vname = o.cstr("yys").u64(i).flush();
+                append(vec_stmts, code_var(alc, vec_type, vname,
+                        expr_vec_broadcast(alc, vec_size, static_cast<int8_t>(lo)), true));
+                cmp_expr = expr_vec_binop(
+                        alc, CodeExpr::Kind::VEC_CMPEQ, vec_size, simd0, expr_var(alc, vname));
+            } else if (hi == 127) {
+                const char* vname = o.cstr("yys").u64(i).flush();
+                append(vec_stmts, code_var(alc, vec_type, vname,
+                        expr_vec_broadcast(alc, vec_size, static_cast<int32_t>(lo) - 1), true));
+                cmp_expr = expr_vec_binop(
+                        alc, CodeExpr::Kind::VEC_CMPGT, vec_size, simd0, expr_var(alc, vname));
+            } else if (lo == 128) {
+                const char* vname = o.cstr("yys").u64(i).flush();
+                append(vec_stmts, code_var(alc, vec_type, vname,
+                        expr_vec_broadcast(alc, vec_size, static_cast<int32_t>(hi) - 255), true));
+                cmp_expr = expr_vec_binop(
+                        alc, CodeExpr::Kind::VEC_CMPGT, vec_size, expr_var(alc, vname), simd0);
+            } else {
+                const char* bname = o.cstr("yyb").u64(i).flush();
+                append(vec_stmts, code_var(alc, vec_type, bname,
+                        expr_vec_broadcast(alc, vec_size, static_cast<int8_t>(lo + 128)), true));
+                const char* uname = o.cstr("yyu").u64(i).flush();
+                append(vec_stmts, code_var(alc, vec_type, uname,
+                        expr_vec_broadcast(alc, vec_size, static_cast<int32_t>(hi - lo) - 127),
+                        true));
+                const CodeExpr* shifted = expr_vec_binop(
+                        alc, CodeExpr::Kind::VEC_SUB, vec_size, simd0, expr_var(alc, bname));
+                cmp_expr = expr_vec_binop(
+                        alc, CodeExpr::Kind::VEC_CMPGT, vec_size, expr_var(alc, uname), shifted);
+            }
+
+            if (i == 0) {
+                append(cmp_stmts, code_var(alc, vec_type, "yysimd1", cmp_expr, false));
+            } else {
+                const CodeExpr* acc = expr_var(alc, "yysimd1");
+                append(cmp_stmts, code_assign(alc, "yysimd1",
+                        expr_vec_binop(alc, CodeExpr::Kind::VEC_OR, vec_size, acc, cmp_expr)));
+            }
+        }
+
+        append(loop_body, code_var(alc, vec_type, "yysimd0",
+                new_expr(alc, CodeExpr::Kind::YYPEEK_VEC, vec_size), false));
+        append(loop_body, cmp_stmts);
+        append(loop_body, code_var(alc, mask_type, "yym",
+                expr_vec_unop(alc, CodeExpr::Kind::VEC_MOVEMASK, vec_size,
+                        expr_var(alc, "yysimd1")), false));
+
+        const CodeExpr* mask = expr_var(alc, "yym");
+        CodeList* hit_body = code_list(alc);
+        append(hit_body, code_var(alc, VarType::INT, "yyn",
+                expr_vec_unop(alc, CodeExpr::Kind::VEC_CTZ, vec_size, mask), false));
+        append(hit_body, code_shift(alc, "yyn", "yyn", false));
+        append(hit_body, code_break(alc));
+
+        append(loop_body, code_if_then_else(alc,
+                expr_vec_unop(alc, CodeExpr::Kind::CMP_NE_ZERO, vec_size, mask),
+                hit_body, nullptr));
+    }
+
+    append(loop_body, code_shift(alc, vec_step, vec_step, false));
+    CodeList* tail_break = code_list(alc);
+    append(tail_break, code_break(alc));
+    append(loop_body, code_if_then_else(alc, less_than, tail_break, nullptr));
+
+    append(vec_stmts, code_loop(alc, loop_body, nullptr, nullptr, false));
+
+    if (xranges.empty()) {
+        append(stmts, code_if_then_else(alc, not_less_than, vec_stmts, nullptr));
+        append(stmts, scalar_trans);
+        return;
+    }
+
+    append(vec_stmts, code_vec_cleanup(alc, vec_size));
+
+    switch (opts->code_model) {
+    case CodeModel::GOTO_LABEL:
+        DCHECK(s->label->used);
+        append(vec_stmts, code_peek(alc));
+        append(vec_stmts, code_goto(alc, o.str(opts->label_prefix).label(*s->label).flush()));
+        append(stmts, code_if_then_else(alc, not_less_than, vec_stmts, nullptr));
+        append(stmts, scalar_trans);
+        break;
+    case CodeModel::LOOP_SWITCH:
+        DCHECK(opts->eager_skip && s->simd_head->label->used);
+        gen_continue_yyswitch(output, vec_stmts, *s->simd_head->label);
+        append(stmts, code_if_then_else(alc, not_less_than, vec_stmts, nullptr));
+        append(stmts, scalar_trans);
+        break;
+    case CodeModel::REC_FUNC: {
+        DCHECK(opts->eager_skip && s->simd_head->label->used);
+        const CodeFnCommon* fn = output.block().fn_common;
+        o.str(opts->label_prefix).u32(s->simd_head->label->index);
+        append(vec_stmts, code_tailcall(alc, o.flush(), fn->args, fn->type != nullptr));
+        append(stmts, code_if_then_else(alc, not_less_than, vec_stmts, scalar_trans));
+        break;
+    }}
+}
+
+static CodeList* gen_transitions(Output& output, const Adfa& dfa, const State* s) {
+    const opt_t* opts = output.block().opts;
+    OutAllocator& alc = output.allocator;
     const CodeGo& go = s->go;
     CodeList* transitions = code_list(alc);
     DCHECK(consume(s) || go.tags == TCID0);
@@ -1169,6 +1341,16 @@ static void emit_state(
     case CodeGo::Kind::EMPTY:
         break;
     }
+    return transitions;
+}
+
+static void emit_state(
+        Output& output, const Adfa& dfa, const State* s, CodeList* stmts, CodeList* continuation) {
+    const opt_t* opts = output.block().opts;
+    OutAllocator& alc = output.allocator;
+    Scratchbuf& buf = output.scratchbuf;
+
+    CodeList* transitions = gen_transitions(output, dfa, s);
     append(transitions, continuation);
 
     switch (s->kind) {
@@ -1817,7 +1999,8 @@ LOCAL_NODISCARD(Ret gen_yymax(Output& output, Code* code)) {
         code->text = buf.flush();
         code->kind = CodeKind::TEXT;
     } else {
-        init_code_const(code, VarType::UINT, varname, buf.u64(max).flush());
+        init_code_const(code, VarType::UINT, varname,
+                expr_var(output.allocator, buf.u64(max).flush()));
     }
     return Ret::OK;
 }

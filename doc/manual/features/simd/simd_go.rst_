@@ -1,0 +1,8 @@
+For Go, vectorization supports target architecture ``x86`` (``--arch x86``) on
+Go 1.27+ with ``GOEXPERIMENT=simd``, importing ``math/bits`` and
+``simd/archsimd``. Width ``16`` uses ``archsimd.Int8x16`` and width ``32`` uses
+``archsimd.Int8x32`` with ``archsimd.ClearAVXUpperBits()`` on loop exit. In
+``simple`` and ``record`` APIs, ``YYINPUT`` must be a ``[]byte`` (construct a
+read-only byte slice view with ``unsafe.Slice(unsafe.StringData(s), len(s))``
+when lexing a ``string``). Set ``re2c:yyshift:conversion = 1;`` and
+``re2c:YYPTYPE`` if the cursor type is not ``int``.

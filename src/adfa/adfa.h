@@ -66,6 +66,10 @@ struct State {
     bool is_base;
     bool linked;
 
+    // If the reflexive transition of this state is vectorized, points to the head of the loop (the
+    // state itself, or the previous one if it was split by tunneling), otherwise null.
+    State* simd_head;
+
     CodeGo go;
 
     State();
@@ -172,6 +176,7 @@ inline State::State()
         , fallthru(false)
         , is_base(false)
         , linked(false)
+        , simd_head(nullptr)
         , go() {
     init_go(&go);
 }

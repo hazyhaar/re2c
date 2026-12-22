@@ -167,8 +167,35 @@ struct CodeGo {
     };
 };
 
+struct CodeExpr {
+    enum class Kind: uint32_t {
+        VAR,
+        NOT,
+        CMP_NE_ZERO,
+        YYPEEK_VEC,
+        VEC_BROADCAST,
+        VEC_SUB,
+        VEC_CMPEQ,
+        VEC_CMPGT,
+        VEC_OR,
+        VEC_MOVEMASK,
+        VEC_CTZ
+    } kind;
+
+    uint32_t vec_size;
+    union {
+        const char* name;
+        int32_t val;
+        const CodeExpr* unary;
+        struct {
+            const CodeExpr* lhs;
+            const CodeExpr* rhs;
+        } binary;
+    };
+};
+
 struct CodeBranch {
-    const char* cond;
+    const CodeExpr* cond;
     CodeList* code;
     CodeBranch* next;
 };
@@ -203,6 +230,7 @@ struct CodeLoop {
     const char* init;
     CodeCases* cases;
     CodeList* body;
+    bool labeled;
 };
 
 struct CodeBlock {
@@ -219,8 +247,9 @@ struct CodeBlock {
 struct CodeVar {
     VarType type;
     bool is_default;
+    bool is_const;
     const char* name;
-    const char* init;
+    const CodeExpr* init;
 };
 
 // TODO: merge `BlockNameList` and `CodeExpr`?
@@ -231,7 +260,7 @@ struct BlockNameList {
 
 struct CodeAssign {
     const char* lhs;
-    const char* rhs;
+    const CodeExpr* rhs;
 };
 
 struct CodeFmt {
@@ -353,6 +382,7 @@ struct Code {
         CodeList* rfuncs;
         loc_t loc;
         size_t accept;
+        uint32_t vec_size;
     };
 
     CodeKind kind;
@@ -404,15 +434,27 @@ inline Code* code_continue(OutAllocator& alc, const char* label, const char* val
     return x;
 }
 
+inline Code* code_break(OutAllocator& alc) {
+    return new_code(alc, CodeKind::BREAK);
+}
+
+inline Code* code_vec_cleanup(OutAllocator& alc, uint32_t vec_size) {
+    Code* x = new_code(alc, CodeKind::VEC_CLEANUP);
+    x->vec_size = vec_size;
+    return x;
+}
+
 inline Code* code_loop(
         OutAllocator& alc,
         CodeList* body,
         const char* init = nullptr,
-        CodeCases* cases = nullptr) {
+        CodeCases* cases = nullptr,
+        bool labeled = true) {
     Code* x = new_code(alc, CodeKind::LOOP);
     x->loop.init = init;
     x->loop.cases = cases;
     x->loop.body = body;
+    x->loop.labeled = labeled;
     return x;
 }
 
@@ -483,28 +525,81 @@ inline Code* code_line_info_input(OutAllocator& alc, const loc_t& loc) {
     return x;
 }
 
+inline CodeExpr* new_expr(OutAllocator& alc, CodeExpr::Kind kind, uint32_t vec_size = 0) {
+    CodeExpr* e = alc.alloct<CodeExpr>(1);
+    e->kind = kind;
+    e->vec_size = vec_size;
+    e->name = nullptr;
+    return e;
+}
+
+inline CodeExpr* expr_var(OutAllocator& alc, const char* name) {
+    CodeExpr* e = new_expr(alc, CodeExpr::Kind::VAR);
+    e->name = name;
+    return e;
+}
+
+inline CodeExpr* expr_vec_unop(
+        OutAllocator& alc, CodeExpr::Kind kind, uint32_t vec_size, const CodeExpr* arg) {
+    CodeExpr* e = new_expr(alc, kind, vec_size);
+    e->unary = arg;
+    return e;
+}
+
+inline CodeExpr* expr_vec_binop(
+        OutAllocator& alc,
+        CodeExpr::Kind kind,
+        uint32_t vec_size,
+        const CodeExpr* lhs,
+        const CodeExpr* rhs) {
+    CodeExpr* e = new_expr(alc, kind, vec_size);
+    e->binary.lhs = lhs;
+    e->binary.rhs = rhs;
+    return e;
+}
+
+inline CodeExpr* expr_vec_broadcast(OutAllocator& alc, uint32_t vec_size, int32_t val) {
+    CodeExpr* e = new_expr(alc, CodeExpr::Kind::VEC_BROADCAST, vec_size);
+    e->val = val;
+    return e;
+}
+
 inline Code* code_var(
-        OutAllocator& alc, VarType type, bool is_default, const char* name, const char* init) {
+        OutAllocator& alc, VarType type, const char* name, const CodeExpr* init, bool is_const) {
     Code* x = new_code(alc, CodeKind::VAR);
     x->var.type = type;
-    x->var.is_default = is_default;
+    x->var.is_default = false;
+    x->var.is_const = is_const;
     x->var.name = copystr(name, alc);
     x->var.init = init;
     return x;
 }
 
-inline void init_code_const(Code* x, VarType type, const char* name, const char* init) {
+inline Code* code_var(
+        OutAllocator& alc, VarType type, bool is_default, const char* name, const char* init) {
+    Code* x = code_var(alc, type, name, expr_var(alc, init), false);
+    x->var.is_default = is_default;
+    return x;
+}
+
+inline void init_code_const(Code* x, VarType type, const char* name, const CodeExpr* init) {
     x->kind = CodeKind::CONST;
     x->var.type = type;
+    x->var.is_default = false;
+    x->var.is_const = true;
     x->var.name = name;
     x->var.init = init;
 }
 
-inline Code* code_assign(OutAllocator& alc, const char* lhs, const char* rhs) {
+inline Code* code_assign(OutAllocator& alc, const char* lhs, const CodeExpr* rhs) {
     Code* x = new_code(alc, CodeKind::ASSIGN);
     x->assign.lhs = lhs;
     x->assign.rhs = rhs;
     return x;
+}
+
+inline Code* code_assign(OutAllocator& alc, const char* lhs, const char* rhs) {
+    return code_assign(alc, lhs, expr_var(alc, rhs));
 }
 
 inline Code* code_line_info_output(OutAllocator& alc) {
@@ -623,12 +718,20 @@ inline Code* code_block(OutAllocator& alc, CodeList* stmts, CodeBlock::Kind kind
     return x;
 }
 
-inline CodeBranch* code_branch(OutAllocator& alc, const char* cond, CodeList* code) {
+inline CodeBranch* code_branch(OutAllocator& alc, const CodeExpr* cond, CodeList* code) {
     CodeBranch* x = alc.alloct<CodeBranch>(1);
     x->cond = cond;
     x->code = code;
     x->next = nullptr;
     return x;
+}
+
+inline CodeBranch* code_branch(OutAllocator& alc, const char* cond, CodeList* code) {
+    return code_branch(alc, expr_var(alc, cond), code);
+}
+
+inline CodeBranch* code_branch_else(OutAllocator& alc, CodeList* code) {
+    return code_branch(alc, static_cast<const CodeExpr*>(nullptr), code);
 }
 
 inline CodeBranches* code_branches(OutAllocator& alc) {
@@ -642,12 +745,17 @@ inline Code* code_if_then_else(OutAllocator& alc) {
 }
 
 inline Code* code_if_then_else(
-        OutAllocator& alc, const char* if_cond, CodeList* if_code, CodeList* else_code) {
+        OutAllocator& alc, const CodeExpr* if_cond, CodeList* if_code, CodeList* else_code) {
     Code* x = new_code(alc, CodeKind::IF_THEN_ELSE);
     x->ifte = code_branches(alc);
     append(x->ifte, code_branch(alc, if_cond, if_code));
-    if (else_code) append(x->ifte, code_branch(alc, nullptr, else_code));
+    if (else_code) append(x->ifte, code_branch_else(alc, else_code));
     return x;
+}
+
+inline Code* code_if_then_else(
+        OutAllocator& alc, const char* if_cond, CodeList* if_code, CodeList* else_code) {
+    return code_if_then_else(alc, expr_var(alc, if_cond), if_code, else_code);
 }
 
 inline Code* code_if_then_elif(OutAllocator& alc,

@@ -105,6 +105,8 @@ LOCAL_NODISCARD(Ret fix_mutopt(
         real.api_ctxmarker = defaults.api_ctxmarker;
         real.api_limit = defaults.api_limit;
         real.api_peek = defaults.api_peek;
+        real.api_peek16 = defaults.api_peek16;
+        real.api_peek32 = defaults.api_peek32;
         real.api_skip = defaults.api_skip;
         real.api_backup = defaults.api_backup;
         real.api_backup_ctx = defaults.api_backup_ctx;
@@ -362,6 +364,62 @@ LOCAL_NODISCARD(Ret fix_mutopt(
             RET_FAIL(error("computed gotos are not supported in this code model"));
         }
     }
+    if (real.vectorize_loops) {
+        if (glob.target == Target::SKELETON) {
+            RET_FAIL(error("`vectorize:loops` is not supported with --skeleton"));
+        }
+        if (!real.fill_enable || !real.fill_check || real.fill_eof != NOEOF) {
+            RET_FAIL(error("vectorized code reads ahead multiple characters at a time, which "
+                           "requires bounds checking with padding: `YYFILL` must be enabled and "
+                           "end-of-input rule `$` cannot be used"));
+        }
+        if (real.encoding.cunit_size() != 1) {
+            RET_FAIL(error("`vectorize:loops` requires single-byte code units"));
+        }
+        // Find the first undefined code template needed for vectorization.
+        const char* undef = nullptr;
+#define CHECK_VEC_CODE(name) do { \
+    if (undef == nullptr && is_undefined(resolve_arch_code( \
+            real.arch, glob.code_##name, glob.code_arch_##name))) undef = #name; \
+} while(0)
+        if (real.vectorize_size == 16) {
+            CHECK_VEC_CODE(type_vec16);
+            CHECK_VEC_CODE(type_vec16_mask);
+            CHECK_VEC_CODE(yypeek16);
+            CHECK_VEC_CODE(vec16_broadcast);
+            CHECK_VEC_CODE(vec16_sub);
+            CHECK_VEC_CODE(vec16_cmpeq);
+            CHECK_VEC_CODE(vec16_cmpgt);
+            CHECK_VEC_CODE(vec16_or);
+            CHECK_VEC_CODE(vec16_movemask);
+            CHECK_VEC_CODE(vec16_ctz);
+            CHECK_VEC_CODE(vec16_cleanup);
+        } else {
+            CHECK_VEC_CODE(type_vec32);
+            CHECK_VEC_CODE(type_vec32_mask);
+            CHECK_VEC_CODE(yypeek32);
+            CHECK_VEC_CODE(vec32_broadcast);
+            CHECK_VEC_CODE(vec32_sub);
+            CHECK_VEC_CODE(vec32_cmpeq);
+            CHECK_VEC_CODE(vec32_cmpgt);
+            CHECK_VEC_CODE(vec32_or);
+            CHECK_VEC_CODE(vec32_movemask);
+            CHECK_VEC_CODE(vec32_ctz);
+            CHECK_VEC_CODE(vec32_cleanup);
+        }
+        CHECK_VEC_CODE(not);
+        CHECK_VEC_CODE(break);
+        CHECK_VEC_CODE(loop);
+#undef CHECK_VEC_CODE
+        if (undef != nullptr && real.arch == Arch::NONE) {
+            RET_FAIL(error("cannot vectorize loops for unspecified `--arch`, because syntax "
+                           "configuration `code:%s` is undefined", undef));
+        } else if (undef != nullptr) {
+            const char* arch = arch_name_by_idx(arch_slot_idx(real.arch));
+            RET_FAIL(error("cannot vectorize loops for `--arch %s`, because syntax "
+                           "configuration `code_%s:%s` is undefined", arch, arch, undef));
+        }
+    }
 
     return Ret::OK;
 }
@@ -529,12 +587,15 @@ static Ret check_code_template(
         const StxCodes*& base,
         const StxCodes* const arch_arr[],
         const char* name,
+        bool warn_undef,
         const std::unordered_set<StxVarId>& vs,
         const std::unordered_set<StxVarId>& lvs,
         const std::unordered_set<StxLOpt>& cs) {
     if (base == nullptr) {
-        // we don't have a specific location => start of the current syntax file
-        warn.undefined_syntax_config(ATSTART, name);
+        if (warn_undef) {
+            // we don't have a specific location => start of the current syntax file
+            warn.undefined_syntax_config(ATSTART, name);
+        }
         base = opts.make_code_undefined();
     }
     CHECK_RET(opts.validate_conf_code(base, name, vs, lvs, cs));
@@ -555,9 +616,21 @@ Ret Opt::check_code_##name(Warn& warn) { \
     static const std::unordered_set<StxLOpt> cs conds; \
     return check_code_template( \
             *this, warn, const_cast<conopt_t&>(glob).code_##name, glob.code_arch_##name, \
-            "code:" #name, vs, lvs, cs); \
+            "code:" #name, true, vs, lvs, cs); \
 }
-RE2C_CODE_TEMPLATES
+RE2C_REQ_CODE_TEMPLATES
+#undef CODE_TEMPLATE
+
+#define CODE_TEMPLATE(name, vars, list_vars, conds) \
+Ret Opt::check_code_##name(Warn& warn) { \
+    static const std::unordered_set<StxVarId> vs vars; \
+    static const std::unordered_set<StxVarId> lvs list_vars; \
+    static const std::unordered_set<StxLOpt> cs conds; \
+    return check_code_template( \
+            *this, warn, const_cast<conopt_t&>(glob).code_##name, glob.code_arch_##name, \
+            "code:" #name, false, vs, lvs, cs); \
+}
+RE2C_VEC_CODE_TEMPLATES
 #undef CODE_TEMPLATE
 
 void Opt::init_encoding(Enc::Type type, bool on) {
@@ -851,6 +924,10 @@ static bool eval_cond(
         DCHECK(callback != nullptr);
         return callback->eval_cond(cond->lopt);
     case StxOptKind::GLOB:
+        // Let the configuration override global condition.
+        bool value;
+        if (callback != nullptr && callback->eval_glob_cond(cond->gopt, value)) return value;
+
         switch (cond->gopt) {
         case StxGOpt::API_SIMPLE:
             return opts->api == Api::SIMPLE;
@@ -1067,6 +1144,10 @@ bool RenderCallback::next_in_list(StxVarId /*var*/) {
 bool RenderCallback::eval_cond(StxLOpt /*opt*/) {
     UNREACHABLE();
     return false;
+}
+
+bool RenderCallback::eval_glob_cond(StxGOpt /*opt*/, bool& /*value*/) {
+    return false; // not overridden, use the default value of the global condition
 }
 
 } // namespace re2c

@@ -76,6 +76,11 @@ order to interface with the outer program.
     It should be defined as an r-value of type ``YYCTYPE`` that is equal to the
     character at the current input position.
 
+``YYPEEK16``, ``YYPEEK32``
+    Generic API primitives with no variables, used with ``--vectorize-loops``.
+    They should be defined as r-values that load a vector of 16 or 32 characters
+    at the current input position.
+
 ``YYPTYPE``
     The type of input positions (``YYCURSOR``, ``YYMARKER``, ``YYCTXMARKER``,
     ``YYLIMIT`` and tag variables). Usually an explicit ``YYPTYPE`` definition

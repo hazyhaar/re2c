@@ -265,6 +265,19 @@ re2c_SRC_DOC_EXT = \
 	doc/manual/features/headers/headers.rst_ \
 	doc/manual/features/includes/includes.rst_ \
 	doc/manual/features/reuse/reuse.rst_ \
+	doc/manual/features/simd/simd.rst_ \
+	doc/manual/features/simd/simd_c.rst_ \
+	doc/manual/features/simd/simd_d.rst_ \
+	doc/manual/features/simd/simd_go.rst_ \
+	doc/manual/features/simd/simd_haskell.rst_ \
+	doc/manual/features/simd/simd_java.rst_ \
+	doc/manual/features/simd/simd_js.rst_ \
+	doc/manual/features/simd/simd_ocaml.rst_ \
+	doc/manual/features/simd/simd_python.rst_ \
+	doc/manual/features/simd/simd_rust.rst_ \
+	doc/manual/features/simd/simd_swift.rst_ \
+	doc/manual/features/simd/simd_v.rst_ \
+	doc/manual/features/simd/simd_zig.rst_ \
 	doc/manual/features/skeleton/skeleton.rst_ \
 	doc/manual/features/state/state.rst_ \
 	doc/manual/features/submatch/submatch_example_mtags.rst_ \

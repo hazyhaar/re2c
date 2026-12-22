@@ -151,7 +151,7 @@ language configurations, inplace configurations and code templates.
       Declaration or definition of a local variable. Supported variables:
       ``type`` (the type of the variable), ``name`` (its name) and ``init``
       (initial value, if any). Conditionals: ``.init`` (true if there is an
-      initializer).
+      initializer) and ``.const`` (true if the variable is immutable).
 
   ``code:var_global``
       Same as ``code:var_local``, except that it's used in top-level.
@@ -203,6 +203,13 @@ language configurations, inplace configurations and code templates.
   ``code:type_uint``
       Unsigned integer type.
 
+  ``code:type_vec16``, ``code:type_vec32``
+      16-byte and 32-byte SIMD byte-vector types used with ``--vectorize-loops``.
+
+  ``code:type_vec16_mask``, ``code:type_vec32_mask``
+      Scalar bitmask types returned by ``code:vec16_movemask`` and
+      ``code:vec32_movemask``.
+
   ``code:type_yybm``
       Type of elements in the ``yybm`` table.
 
@@ -229,6 +236,9 @@ language configurations, inplace configurations and code templates.
 
   ``code:cmp_ge``
       Operator "greater or equal"
+
+  ``code:not``
+      Boolean negation expression. Supported variable: ``expr``.
 
   ``code:if_then_else``
       If-then-else statement with one or more branches. Supported variables:
@@ -282,6 +292,9 @@ language configurations, inplace configurations and code templates.
       Continue statement. Supported variables: ``label`` (label from which to
       continue execution), ``val`` (value passed to a labeled switch) and ``var``
       (state variable).
+
+  ``code:break``
+      Break out of the nearest enclosing loop.
 
   ``code:goto``
       Goto statement. Supported variables: ``label`` (label of the jump
@@ -423,7 +436,8 @@ language configurations, inplace configurations and code templates.
       ``YYSHIFT`` statement, possibly specialized for different APIs.
       Supported variables: ``YYSHIFT``, ``YYCURSOR``, ``YYPTYPE``, ``yyrecord``
       (map to the corresponding ``re2c:`` configurations), ``offset`` (the
-      number of code units to shift the current position).
+      number of code units to shift the current position). Conditional:
+      ``.backward`` (true when shifting backward, false when advancing forward).
 
   ``code:yyshiftstag``
       ``YYSHIFTSTAG`` statement, possibly specialized for different APIs.
@@ -540,6 +554,45 @@ language configurations, inplace configurations and code templates.
       Condition that is used to filter out ``yych`` values that are not
       covered by the ``yytarget`` table (used with ``--computed-gotos`` option).
       Supported variable: ``yych`` (maps to ``re2c:yych`` configuration).
+
+  ``code:yypeek16``, ``code:yypeek32``
+      16-byte and 32-byte SIMD vector load expressions at the current input
+      position. Supported variables: ``YYPEEK16`` (or ``YYPEEK32``), ``YYINPUT``,
+      ``YYCURSOR``, ``yyrecord``.
+
+  ``code:vec16_broadcast``, ``code:vec32_broadcast``
+      Broadcast a signed 8-bit constant ``val`` across all lanes of a 16-byte
+      or 32-byte vector. Supported variable: ``val``.
+
+  ``code:vec16_sub``, ``code:vec32_sub``
+      Lane-wise 8-bit wrapping subtraction on 16-byte or 32-byte vectors.
+      Supported variables: ``lhs`` and ``rhs``.
+
+  ``code:vec16_cmpeq``, ``code:vec32_cmpeq``
+      Lane-wise 8-bit equality comparison on 16-byte or 32-byte vectors.
+      Supported variables: ``lhs`` and ``rhs``.
+
+  ``code:vec16_cmpgt``, ``code:vec32_cmpgt``
+      Lane-wise signed 8-bit greater-than comparison on 16-byte or 32-byte
+      vectors. Supported variables: ``lhs`` and ``rhs``.
+
+  ``code:vec16_or``, ``code:vec32_or``
+      Bitwise OR on 16-byte or 32-byte vectors. Supported variables: ``lhs`` and
+      ``rhs``.
+
+  ``code:vec16_movemask``, ``code:vec32_movemask``
+      Extract an unsigned integer bitmask from the high bit of each lane of a
+      16-byte or 32-byte vector mask. Supported variable: ``expr``.
+
+  ``code:vec16_ctz``, ``code:vec32_ctz``
+      Count trailing zero bits of a non-zero bitmask produced by
+      ``code:vec16_movemask`` or ``code:vec32_movemask``. Supported variable:
+      ``expr``.
+
+  ``code:vec16_cleanup``, ``code:vec32_cleanup``
+      Clear vector register state (such as emitting ``vzeroupper`` after 32-byte
+      AVX2 loops) when leaving a non-empty vector loop, if the target language
+      compiler does not insert cleanup automatically (empty string otherwise).
 
   Here's a list of all global variables that are allowed in syntax files:
 
