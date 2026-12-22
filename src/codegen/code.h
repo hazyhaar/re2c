@@ -321,7 +321,9 @@ struct CodeDebug {
 struct CodeTag {
     const char* tag1;
     const char* tag2;
-    int32_t dist;
+    const char* dist;
+    const char* shift;
+    bool backward;
 };
 
 struct Code {
@@ -543,24 +545,30 @@ inline Code* code_restore_tag(OutAllocator& alc, const char* tag) {
     Code* x = new_code(alc, CodeKind::RESTORETAG);
     x->tag.tag1 = tag;
     x->tag.tag2 = nullptr;
-    x->tag.dist = 0;
+    x->tag.dist = nullptr;
+    x->tag.shift = nullptr;
+    x->tag.backward = false;
     return x;
 }
 
-inline Code* code_shift(OutAllocator& alc, int32_t dist) {
+inline Code* code_shift(OutAllocator& alc, const char* dist, const char* shift, bool backward) {
     Code* x = new_code(alc, CodeKind::SHIFT);
     x->tag.tag1 = nullptr;
     x->tag.tag2 = nullptr;
     x->tag.dist = dist;
+    x->tag.shift = shift;
+    x->tag.backward = backward;
     return x;
 }
 
-inline Code* code_shift_tag(
-        OutAllocator& alc, const char* tag, const char* neg, int32_t dist, bool is_mtag) {
+inline Code* code_shift_tag(OutAllocator& alc, const char* tag, const char* neg, const char* dist,
+        const char* shift, bool backward, bool is_mtag) {
     Code* x = new_code(alc, is_mtag ? CodeKind::SHIFTMTAG : CodeKind::SHIFTSTAG);
     x->tag.tag1 = tag;
     x->tag.tag2 = neg;
     x->tag.dist = dist;
+    x->tag.shift = shift;
+    x->tag.backward = backward;
     return x;
 }
 
@@ -570,7 +578,9 @@ inline Code* code_set_tag(OutAllocator& alc, const char* tag, bool is_mtag, bool
         : (is_negative ? CodeKind::STAGN : CodeKind::STAGP));
     x->tag.tag1 = tag;
     x->tag.tag2 = nullptr;
-    x->tag.dist = 0;
+    x->tag.dist = nullptr;
+    x->tag.shift = nullptr;
+    x->tag.backward = false;
     return x;
 }
 
@@ -578,7 +588,9 @@ inline Code* code_copy_tag(OutAllocator& alc, const char* lhs, const char* rhs, 
     Code* x = new_code(alc, is_mtag ? CodeKind::COPYMTAG : CodeKind::COPYSTAG);
     x->tag.tag1 = lhs;
     x->tag.tag2 = rhs;
-    x->tag.dist = 0;
+    x->tag.dist = nullptr;
+    x->tag.shift = nullptr;
+    x->tag.backward = false;
     return x;
 }
 

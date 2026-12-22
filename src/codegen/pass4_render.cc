@@ -1080,19 +1080,19 @@ class RenderTagOps : public RenderCallback {
             argsubst(rctx.os, opts->api_restore_tag, opts->api_sigil, "tag", true, code->tag1);
             break;
         case StxVarId::SHIFT:
-            argsubst(rctx.os, opts->api_shift, opts->api_sigil, "shift", true, -code->dist);
+            argsubst(rctx.os, opts->api_shift, opts->api_sigil, "shift", true, code->shift);
             break;
         case StxVarId::SHIFTSTAG: {
             std::ostringstream s(opts->api_stag_shift);
             argsubst(s, opts->api_sigil, "tag", false, code->tag1);
-            argsubst(s, opts->api_sigil, "shift", false, -code->dist);
+            argsubst(s, opts->api_sigil, "shift", false, code->shift);
             rctx.os << s.str();
             break;
         }
         case StxVarId::SHIFTMTAG: {
             std::ostringstream s(opts->api_mtag_shift);
             argsubst(s, opts->api_sigil, "tag", false, code->tag1);
-            argsubst(s, opts->api_sigil, "shift", false, -code->dist);
+            argsubst(s, opts->api_sigil, "shift", false, code->shift);
             rctx.os << s.str();
             break;
         }

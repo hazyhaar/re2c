@@ -387,14 +387,17 @@ static void gen_fintags(Output& output, CodeList* stmts, const Adfa& dfa, const 
                 ? opts->api_cursor.c_str()
                 : o.str(vartag_expr(fins[fixed(tag) ? tag.base : t], opts, is_mtag)).flush();
 
+        const char* offs = o.i32(dist).flush();
+        const char* shift = o.i32(-dist).flush();
+
         if (trailing(tag)) {
             if (fixed_on_cursor) {
-                append(trailops, code_shift(alc, dist));
+                append(trailops, code_shift(alc, offs, shift, true));
             } else if (dfa.oldstyle_ctxmarker) {
                 append(trailops, code_restore_ctx(alc));
             } else {
                 append(trailops, code_restore_tag(alc, o.str(base).flush()));
-                if (dist != 0) append(trailops, code_shift(alc, dist));
+                if (dist != 0) append(trailops, code_shift(alc, offs, shift, true));
             }
             continue;
         }
@@ -412,7 +415,9 @@ static void gen_fintags(Output& output, CodeList* stmts, const Adfa& dfa, const 
 
             if (fixed_on_cursor) {
                 append(fixops, code_set_tag(alc, *first, false, false));
-                if (dist != 0) append(fixops, code_shift_tag(alc, *first, nullptr, dist, false));
+                if (dist != 0) {
+                    append(fixops, code_shift_tag(alc, *first, nullptr, offs, shift, true, false));
+                }
                 for (auto i = second; i != last; ++i) {
                     append(fixops, code_copy_tag(alc, *i, *first, false));
                 }
@@ -422,7 +427,7 @@ static void gen_fintags(Output& output, CodeList* stmts, const Adfa& dfa, const 
                 }
             } else if (tag.toplevel) {
                 append(fixops, code_copy_tag(alc, *first, base, false));
-                append(fixops, code_shift_tag(alc, *first, nullptr, dist, false));
+                append(fixops, code_shift_tag(alc, *first, nullptr, offs, shift, true, false));
                 for (auto i = second; i != last; ++i) {
                     append(fixops, code_copy_tag(alc, *i, *first, false));
                 }
@@ -432,7 +437,7 @@ static void gen_fintags(Output& output, CodeList* stmts, const Adfa& dfa, const 
                 // to it before shifting. These operations must go after all uses of the base tag.
                 if (negtag == nullptr) negtag = base;
                 append(fixops, code_copy_tag(alc, *first, base, false));
-                append(fixpostops, code_shift_tag(alc, *first, negtag, dist, false));
+                append(fixpostops, code_shift_tag(alc, *first, negtag, offs, shift, true, false));
                 for (auto i = second; i != last; ++i) {
                     append(fixpostops, code_copy_tag(alc, *i, *first, false));
                 }
