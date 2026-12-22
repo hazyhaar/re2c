@@ -98,6 +98,9 @@ language configurations, inplace configurations and code templates.
 
   A code template is a sequence of string literals, variables, optional elements
   and lists, or a reference to another code template, or a special value
+  ``<undefined>``. Generic template names start with ``code:``; architecture-specific
+  specializations use prefix ``code_<arch>:`` (for example, ``code_x86:``) and
+  inherit the ``code:`` definition when omitted, unless explicitly set to
   ``<undefined>``. Variables are placeholders that are substituted during code
   generation phase. List variables are special: when expanding list templates,
   |re2c| repeats expressions the right hand side of the column a few times, each

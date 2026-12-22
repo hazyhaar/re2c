@@ -6,6 +6,14 @@
 
 namespace re2c {
 
+static const char* arch_name_by_idx(size_t idx) {
+    switch (idx) {
+        case 0: return "x86";
+    }
+    UNREACHABLE();
+    return nullptr;
+}
+
 static const char* code_model_name(CodeModel model) {
     switch (model) {
         case CodeModel::GOTO_LABEL: return "goto-label";
@@ -515,20 +523,39 @@ void Opt::set_##name(const type & val) { \
 RE2C_STX_OPTS
 #undef STX_OPT
 
+static Ret check_code_template(
+        Opt& opts,
+        Warn& warn,
+        const StxCodes*& base,
+        const StxCodes* const arch_arr[],
+        const char* name,
+        const std::unordered_set<StxVarId>& vs,
+        const std::unordered_set<StxVarId>& lvs,
+        const std::unordered_set<StxLOpt>& cs) {
+    if (base == nullptr) {
+        // we don't have a specific location => start of the current syntax file
+        warn.undefined_syntax_config(ATSTART, name);
+        base = opts.make_code_undefined();
+    }
+    CHECK_RET(opts.validate_conf_code(base, name, vs, lvs, cs));
+    for (size_t i = 0; i < ARCH_COUNT; ++i) {
+        if (arch_arr[i] != nullptr) {
+            const std::string arch_conf = std::string("code_") + arch_name_by_idx(i)
+                    + (name + 4); // replace "code" prefix while keeping ":<name>"
+            CHECK_RET(opts.validate_conf_code(arch_arr[i], arch_conf.c_str(), vs, lvs, cs));
+        }
+    }
+    return Ret::OK;
+}
+
 #define CODE_TEMPLATE(name, vars, list_vars, conds) \
-/* void Opt::set_code_##name(const StxCodes* code) { \
-    const_cast<conopt_t&>(glob).code_##name = code; \
-} */ \
 Ret Opt::check_code_##name(Warn& warn) { \
-    if (glob.code_##name == nullptr) { \
-        /* we don't have a specific location => start of the current of syntax file */ \
-        warn.undefined_syntax_config(ATSTART, "code:" #name); \
-        const_cast<conopt_t&>(glob).code_##name = make_code_undefined(); \
-    } \
     static const std::unordered_set<StxVarId> vs vars; \
     static const std::unordered_set<StxVarId> lvs list_vars; \
     static const std::unordered_set<StxLOpt> cs conds; \
-    return validate_conf_code(glob.code_##name, "code:" #name, vs, lvs, cs); \
+    return check_code_template( \
+            *this, warn, const_cast<conopt_t&>(glob).code_##name, glob.code_arch_##name, \
+            "code:" #name, vs, lvs, cs); \
 }
 RE2C_CODE_TEMPLATES
 #undef CODE_TEMPLATE

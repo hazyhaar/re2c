@@ -283,6 +283,7 @@ Ret Input::lex_conf(Opt& opts) {
     "flags:"? "case-ranges"                   { RET_CONF_FEAT(case_ranges, "case-ranges"); }
     "flags:"? "unsafe"                        { RET_CONF_BOOL(unsafe); }
     "flags:"? "monadic"                       { RET_CONF_BOOL(monadic); }
+    "flags:"? "arch"                          { goto arch; }
 
     "encoding:ebcdic" | "flags:ecb"        | "flags:e" { RET_CONF_ENC(Enc::Type::EBCDIC); }
     "encoding:utf32"  | "flags:unicode"    | "flags:u" { RET_CONF_ENC(Enc::Type::UTF32); }
@@ -396,6 +397,16 @@ char_lit:
     "char"        { SETOPT(char_literals, CharLit::CHAR);        goto end; }
     "hex"         { SETOPT(char_literals, CharLit::HEX);         goto end; }
     "char-or-hex" { SETOPT(char_literals, CharLit::CHAR_OR_HEX); goto end; }
+*/
+
+arch:
+    CHECK_RET(lex_conf_assign());
+/*!local:re2c
+    * {
+        RET_FAIL(error_at_cur("bad configuration value (expected: 'none', 'x86')"));
+    }
+    "none" { SETOPT(arch, Arch::NONE); goto end; }
+    "x86"  { SETOPT(arch, Arch::X86);  goto end; }
 */
 
 end:
@@ -551,11 +562,105 @@ Ret Input::lex_conf_code(Opt& opts) {
     return Ret::OK; \
 } while(0)
 
-#define RET_CODE(conf) do { \
+Ret Input::lex_conf_code_name(Arch arch, CONF_STYPE* yylval, int& token, Opt& opts) {
+#define RET_CODE(name) do { \
     token = CONF_CODE; \
-    yylval->codeptr = const_cast<const StxCodes**>(&opts.glob.conf); \
+    yylval->codeptr = const_cast<const StxCodes**>(arch == Arch::NONE \
+        ? &opts.glob.code_##name : &opts.glob.code_arch_##name[arch_slot_idx(arch)]); \
     return Ret::OK; \
 } while(0)
+
+/*!local:re2c
+    "var_local"              { RET_CODE(var_local); }
+    "var_global"             { RET_CODE(var_global); }
+    "const_local"            { RET_CODE(const_local); }
+    "const_global"           { RET_CODE(const_global); }
+    "array_local"            { RET_CODE(array_local); }
+    "array_global"           { RET_CODE(array_global); }
+    "array_elem"             { RET_CODE(array_elem); }
+    "type_int"               { RET_CODE(type_int); }
+    "type_uint"              { RET_CODE(type_uint); }
+    "type_yybm"              { RET_CODE(type_yybm); }
+    "type_yytarget"          { RET_CODE(type_yytarget); }
+    "type_yyctable"          { RET_CODE(type_yyctable); }
+    "assign"                 { RET_CODE(assign); }
+    "cmp_eq"                 { RET_CODE(cmp_eq); }
+    "cmp_ne"                 { RET_CODE(cmp_ne); }
+    "cmp_lt"                 { RET_CODE(cmp_lt); }
+    "cmp_gt"                 { RET_CODE(cmp_gt); }
+    "cmp_le"                 { RET_CODE(cmp_le); }
+    "cmp_ge"                 { RET_CODE(cmp_ge); }
+    "if_then_else"           { RET_CODE(if_then_else); }
+    "if_then_else_oneline"   { RET_CODE(if_then_else_oneline); }
+    "switch"                 { RET_CODE(switch); }
+    "switch_cases"           { RET_CODE(switch_cases); }
+    "switch_cases_oneline"   { RET_CODE(switch_cases_oneline); }
+    "switch_case_range"      { RET_CODE(switch_case_range); }
+    "switch_case_default"    { RET_CODE(switch_case_default); }
+    "loop"                   { RET_CODE(loop); }
+    "continue"               { RET_CODE(continue); }
+    "goto"                   { RET_CODE(goto); }
+    "cgoto"                  { RET_CODE(cgoto); }
+    "cgoto_data"             { RET_CODE(cgoto_data); }
+    "enum"                   { RET_CODE(enum); }
+    "enum_elem"              { RET_CODE(enum_elem); }
+    "fndecl"                 { RET_CODE(fndecl); }
+    "fndef"                  { RET_CODE(fndef); }
+    "fncall"                 { RET_CODE(fncall); }
+    "tailcall"               { RET_CODE(tailcall); }
+    "recursive_functions"    { RET_CODE(recursive_functions); }
+    "fingerprint"            { RET_CODE(fingerprint); }
+    "line_info"              { RET_CODE(line_info); }
+    "abort"                  { RET_CODE(abort); }
+    "yydebug"                { RET_CODE(yydebug); }
+    "yypeek"                 { RET_CODE(yypeek); }
+    "yyskip"                 { RET_CODE(yyskip); }
+    "yybackup"               { RET_CODE(yybackup); }
+    "yybackupctx"            { RET_CODE(yybackupctx); }
+    "yyrestore"              { RET_CODE(yyrestore); }
+    "yyrestorectx"           { RET_CODE(yyrestorectx); }
+    "yyrestoretag"           { RET_CODE(yyrestoretag); }
+    "yyshift"                { RET_CODE(yyshift); }
+    "yyshiftmtag"            { RET_CODE(yyshiftmtag); }
+    "yyshiftstag"            { RET_CODE(yyshiftstag); }
+    "yystagn"                { RET_CODE(yystagn); }
+    "yymtagn"                { RET_CODE(yymtagn); }
+    "yystagp"                { RET_CODE(yystagp); }
+    "yymtagp"                { RET_CODE(yymtagp); }
+    "yycopymtag"             { RET_CODE(yycopymtag); }
+    "yycopystag"             { RET_CODE(yycopystag); }
+    "yyskip_yypeek"          { RET_CODE(yyskip_yypeek); }
+    "yypeek_yyskip"          { RET_CODE(yypeek_yyskip); }
+    "yyskip_yybackup"        { RET_CODE(yyskip_yybackup); }
+    "yybackup_yyskip"        { RET_CODE(yybackup_yyskip); }
+    "yybackup_yypeek"        { RET_CODE(yybackup_yypeek); }
+    "yyskip_yybackup_yypeek" { RET_CODE(yyskip_yybackup_yypeek); }
+    "yybackup_yypeek_yyskip" { RET_CODE(yybackup_yypeek_yyskip); }
+    "yygetaccept"            { RET_CODE(yygetaccept); }
+    "yysetaccept"            { RET_CODE(yysetaccept); }
+    "yygetcond"              { RET_CODE(yygetcond); }
+    "yysetcond"              { RET_CODE(yysetcond); }
+    "yygetstate"             { RET_CODE(yygetstate); }
+    "yysetstate"             { RET_CODE(yysetstate); }
+    "yylessthan"             { RET_CODE(yylessthan); }
+    "yyend"                  { RET_CODE(yyend); }
+    "yybm_filter"            { RET_CODE(yybm_filter); }
+    "yybm_match"             { RET_CODE(yybm_match); }
+    "yytarget_filter"        { RET_CODE(yytarget_filter); }
+
+    [a-z0-9_]+ {
+        RET_FAIL(error_at_tok("unknown code template: '%.*s'", int(cur - tok), tok));
+    }
+
+    * {
+        RET_FAIL(error_at_tok("unknown code template: '%.*s'", int(cur - tok), tok));
+    }
+*/
+
+#undef RET_CODE
+    UNREACHABLE();
+    return Ret::FAIL; // unreachable
+}
 
 Ret Input::lex_conf_token(CONF_STYPE* yylval, int& token, Opt& opts) {
     if (conf_kind == ConfKind::CODE) { // one of pre-lexed `conf:` configuratins
@@ -590,85 +695,12 @@ start:
 
     [=?!&|:,(){}[\]] { RET_TOK(cur[-1]); }
 
-    "code:var_local"              { RET_CODE(code_var_local); }
-    "code:var_global"             { RET_CODE(code_var_global); }
-    "code:const_local"            { RET_CODE(code_const_local); }
-    "code:const_global"           { RET_CODE(code_const_global); }
-    "code:array_local"            { RET_CODE(code_array_local); }
-    "code:array_global"           { RET_CODE(code_array_global); }
-    "code:array_elem"             { RET_CODE(code_array_elem); }
-    "code:type_int"               { RET_CODE(code_type_int); }
-    "code:type_uint"              { RET_CODE(code_type_uint); }
-    "code:type_yybm"              { RET_CODE(code_type_yybm); }
-    "code:type_yytarget"          { RET_CODE(code_type_yytarget); }
-    "code:type_yyctable"          { RET_CODE(code_type_yyctable); }
-    "code:assign"                 { RET_CODE(code_assign); }
-    "code:cmp_eq"                 { RET_CODE(code_cmp_eq); }
-    "code:cmp_ne"                 { RET_CODE(code_cmp_ne); }
-    "code:cmp_lt"                 { RET_CODE(code_cmp_lt); }
-    "code:cmp_gt"                 { RET_CODE(code_cmp_gt); }
-    "code:cmp_le"                 { RET_CODE(code_cmp_le); }
-    "code:cmp_ge"                 { RET_CODE(code_cmp_ge); }
-    "code:if_then_else"           { RET_CODE(code_if_then_else); }
-    "code:if_then_else_oneline"   { RET_CODE(code_if_then_else_oneline); }
-    "code:switch"                 { RET_CODE(code_switch); }
-    "code:switch_cases"           { RET_CODE(code_switch_cases); }
-    "code:switch_cases_oneline"   { RET_CODE(code_switch_cases_oneline); }
-    "code:switch_case_range"      { RET_CODE(code_switch_case_range); }
-    "code:switch_case_default"    { RET_CODE(code_switch_case_default); }
-    "code:loop"                   { RET_CODE(code_loop); }
-    "code:continue"               { RET_CODE(code_continue); }
-    "code:goto"                   { RET_CODE(code_goto); }
-    "code:cgoto"                  { RET_CODE(code_cgoto); }
-    "code:cgoto_data"             { RET_CODE(code_cgoto_data); }
-    "code:enum"                   { RET_CODE(code_enum); }
-    "code:enum_elem"              { RET_CODE(code_enum_elem); }
-    "code:fndecl"                 { RET_CODE(code_fndecl); }
-    "code:fndef"                  { RET_CODE(code_fndef); }
-    "code:fncall"                 { RET_CODE(code_fncall); }
-    "code:tailcall"               { RET_CODE(code_tailcall); }
-    "code:recursive_functions"    { RET_CODE(code_recursive_functions); }
-    "code:fingerprint"            { RET_CODE(code_fingerprint); }
-    "code:line_info"              { RET_CODE(code_line_info); }
-    "code:abort"                  { RET_CODE(code_abort); }
-    "code:yydebug"                { RET_CODE(code_yydebug); }
-    "code:yypeek"                 { RET_CODE(code_yypeek); }
-    "code:yyskip"                 { RET_CODE(code_yyskip); }
-    "code:yybackup"               { RET_CODE(code_yybackup); }
-    "code:yybackupctx"            { RET_CODE(code_yybackupctx); }
-    "code:yyrestore"              { RET_CODE(code_yyrestore); }
-    "code:yyrestorectx"           { RET_CODE(code_yyrestorectx); }
-    "code:yyrestoretag"           { RET_CODE(code_yyrestoretag); }
-    "code:yyshift"                { RET_CODE(code_yyshift); }
-    "code:yyshiftmtag"            { RET_CODE(code_yyshiftmtag); }
-    "code:yyshiftstag"            { RET_CODE(code_yyshiftstag); }
-    "code:yystagn"                { RET_CODE(code_yystagn); }
-    "code:yymtagn"                { RET_CODE(code_yymtagn); }
-    "code:yystagp"                { RET_CODE(code_yystagp); }
-    "code:yymtagp"                { RET_CODE(code_yymtagp); }
-    "code:yycopymtag"             { RET_CODE(code_yycopymtag); }
-    "code:yycopystag"             { RET_CODE(code_yycopystag); }
-    "code:yyskip_yypeek"          { RET_CODE(code_yyskip_yypeek); }
-    "code:yypeek_yyskip"          { RET_CODE(code_yypeek_yyskip); }
-    "code:yyskip_yybackup"        { RET_CODE(code_yyskip_yybackup); }
-    "code:yybackup_yyskip"        { RET_CODE(code_yybackup_yyskip); }
-    "code:yybackup_yypeek"        { RET_CODE(code_yybackup_yypeek); }
-    "code:yyskip_yybackup_yypeek" { RET_CODE(code_yyskip_yybackup_yypeek); }
-    "code:yybackup_yypeek_yyskip" { RET_CODE(code_yybackup_yypeek_yyskip); }
-    "code:yygetaccept"            { RET_CODE(code_yygetaccept); }
-    "code:yysetaccept"            { RET_CODE(code_yysetaccept); }
-    "code:yygetcond"              { RET_CODE(code_yygetcond); }
-    "code:yysetcond"              { RET_CODE(code_yysetcond); }
-    "code:yygetstate"             { RET_CODE(code_yygetstate); }
-    "code:yysetstate"             { RET_CODE(code_yysetstate); }
-    "code:yylessthan"             { RET_CODE(code_yylessthan); }
-    "code:yyend"                  { RET_CODE(code_yyend); }
-    "code:yybm_filter"            { RET_CODE(code_yybm_filter); }
-    "code:yybm_match"             { RET_CODE(code_yybm_match); }
-    "code:yytarget_filter"        { RET_CODE(code_yytarget_filter); }
+    "code:"     { return lex_conf_code_name(Arch::NONE, yylval, token, opts); }
+    "code_x86:" { return lex_conf_code_name(Arch::X86,  yylval, token, opts); }
 
-    "code:" [a-z0-9_]+ {
-        RET_FAIL(error_at_tok("unknown code template: '%.*s'", int(cur - tok), tok));
+    "code_" [a-z0-9_]+ ":" {
+        RET_FAIL(error_at_tok(
+                "unknown architecture in code template: '%.*s'", int(cur - tok), tok));
     }
 
     // local variables
@@ -830,7 +862,6 @@ start:
 #undef RET_GOPT
 #undef RET_LOPT
 #undef RET_VAR
-#undef RET_CODE
 
 #define SAVE_CONF_BOOL(conf) do { \
     CHECK_RET(lex_conf_bool(opts)); \
@@ -865,7 +896,7 @@ start:
 
     "re2c:" { CHECK_RET(lex_conf(opts)); goto start; }
 
-    "" / "code:" {
+    "" / ("code:" | "code_" [a-z0-9_]+ ":") {
         allow_raw_nl = false;
         if (conf_parse(*this, opts) != 0) return Ret::FAIL;
         allow_raw_nl = true;

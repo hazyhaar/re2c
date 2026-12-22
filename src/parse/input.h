@@ -93,6 +93,7 @@ class Input: private LexerState {
     Ret lex_program(Output& out, std::string& block_name, InputBlock& kind) NODISCARD;
     Ret lex_block(RE2C_STYPE* yylval, Ast& ast, int& token) NODISCARD;
     Ret lex_conf(Opt& opts) NODISCARD;
+    Ret lex_conf_code_name(Arch arch, CONF_STYPE* yylval, int& token, Opt& opts) NODISCARD;
     Ret lex_conf_token(CONF_STYPE* yylval, int& token, Opt& opts);
     Ret lex_syntax_file(Opt& opts);
 

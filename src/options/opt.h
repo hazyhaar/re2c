@@ -498,6 +498,7 @@ enum class StxVarId : uint32_t {
     MUTOPT(bool, nested_ifs, false) \
     MUTOPT(bool, unsafe, true) \
     MUTOPT(bool, monadic, false) \
+    MUTOPT(Arch, arch, Arch::NONE) \
     MUTOPT(bool, shift_conversion, false) \
     /* YYFILL */ \
     MUTOPT(uint32_t, fill_eof, NOEOF) \
@@ -653,6 +654,18 @@ struct StxCode {
 
 bool is_undefined(const StxCodes* code);
 
+inline size_t arch_slot_idx(Arch arch) {
+    DCHECK(arch != Arch::NONE);
+    return static_cast<size_t>(arch) - 1;
+}
+
+inline const StxCodes* resolve_arch_code(
+        Arch arch, const StxCodes* generic, const StxCodes* const* arch_codes) {
+    if (arch == Arch::NONE) return generic;
+    const StxCodes* specific = arch_codes[arch_slot_idx(arch)];
+    return specific != nullptr ? specific : generic;
+}
+
 // Constant options.
 struct conopt_t {
     // Global options are public (for easier read access), but constant (to avoid
@@ -668,7 +681,9 @@ struct conopt_t {
 #define STX_OPT(type, name, value) const type name;
     RE2C_STX_OPTS
 #undef STX_OPT
-#define CODE_TEMPLATE(name, vars, list_vars, conds) const StxCodes* code_##name;
+#define CODE_TEMPLATE(name, vars, list_vars, conds) \
+    const StxCodes* code_##name; \
+    const StxCodes* code_arch_##name[ARCH_COUNT];
     RE2C_CODE_TEMPLATES
 #undef CODE_TEMPLATE
     bool p2067; // until c++ allows trailing comma in macro-expanded ctor-intializer
@@ -683,7 +698,7 @@ struct conopt_t {
 #define STX_OPT(type, name, value) name(value),
     RE2C_STX_OPTS
 #undef STX_OPT
-#define CODE_TEMPLATE(name, vars, list_vars, conds) code_##name(nullptr),
+#define CODE_TEMPLATE(name, vars, list_vars, conds) code_##name(nullptr), code_arch_##name(),
     RE2C_CODE_TEMPLATES
 #undef CODE_TEMPLATE
     p2067() {}
@@ -804,7 +819,8 @@ struct opt_t {
 #define STX_OPT(type, name, value) name(con.name),
     RE2C_STX_OPTS
 #undef STX_OPT
-#define CODE_TEMPLATE(name, vars, list_vars, conds) code_##name(con.code_##name),
+#define CODE_TEMPLATE(name, vars, list_vars, conds) \
+    code_##name(resolve_arch_code(mut.arch, con.code_##name, con.code_arch_##name)),
     RE2C_CODE_TEMPLATES
 #undef CODE_TEMPLATE
 #define MUTOPT(type, name, value) name(mut.name),

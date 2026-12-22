@@ -328,6 +328,9 @@ function\-like style).
 This configuration may be overridden for individual API primitives, see for
 example \fBre2c:YYFILL:naked\fP configuration for \fBYYFILL\fP\&.
 .TP
+.B \fBre2c:arch\fP
+Same as the \fB\-\-arch\fP option, but can be configured on per\-block basis.
+.TP
 .B \fBre2c:bit\-vectors\fP, \fBre2c:flags:bit\-vectors\fP, \fBre2c:flags:b\fP
 Same as the \fB\-\-bit\-vectors\fP option, but can be configured on per\-block
 basis.
@@ -1290,6 +1293,11 @@ used when lexer state needs to be stored in a record (struct, class, etc.).
 Option \fBgeneric\fP should be used in complex cases when the other two APIs
 are not flexible enough.
 .TP
+.B \fB\-\-arch <none | x86>\fP
+Specify the target hardware architecture. The default is \fBnone\fP (no
+target architecture selected). Code templates in syntax files can be
+specialized for the selected architecture.
+.TP
 .B \fB\-\-bit\-vectors \-b\fP
 Optimize conditional jumps using bit masks.
 This option implies \fB\-\-nested\-ifs\fP\&.
@@ -1843,6 +1851,9 @@ list ::
 .sp
 A code template is a sequence of string literals, variables, optional elements
 and lists, or a reference to another code template, or a special value
+\fB<undefined>\fP\&. Generic template names start with \fBcode:\fP; architecture\-specific
+specializations use prefix \fBcode_<arch>:\fP (for example, \fBcode_x86:\fP) and
+inherit the \fBcode:\fP definition when omitted, unless explicitly set to
 \fB<undefined>\fP\&. Variables are placeholders that are substituted during code
 generation phase. List variables are special: when expanding list templates,
 re2go repeats expressions the right hand side of the column a few times, each

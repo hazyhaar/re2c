@@ -27,6 +27,9 @@ Here is a full list of configurations supported by |re2c|:
     This configuration may be overridden for individual API primitives, see for
     example ``re2c:YYFILL:naked`` configuration for ``YYFILL``.
 
+``re2c:arch``
+    Same as the ``--arch`` option, but can be configured on per-block basis.
+
 ``re2c:bit-vectors``, ``re2c:flags:bit-vectors``, ``re2c:flags:b``
     Same as the ``--bit-vectors`` option, but can be configured on per-block
     basis.

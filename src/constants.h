@@ -28,6 +28,13 @@ enum class Lang: uint32_t {
     NONE // no language (no default syntax config will be loaded)
 };
 
+enum class Arch: uint32_t {
+    NONE,
+    X86
+};
+
+static constexpr size_t ARCH_COUNT = 1; // architecture-specific slots (Arch::X86 -> 0)
+
 enum class Api: uint32_t {
     SIMPLE,
     GENERIC,
